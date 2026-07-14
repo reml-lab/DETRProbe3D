@@ -1,28 +1,33 @@
 # DETRProbe3D
 
-Official codebase for **Probing the 3D Object-Level Understanding of Pre-Trained Detection Transformers(ECCV 2026)**
+Official codebase for **Probing the 3D Object-Level Understanding of Pre-Trained Detection Transformers (ECCV 2026)**.
 
-This work studies the extent to which properties related to 3D information can be recovered from object-level query embeddings of 2D DETR-family detectors using probes. The code extracts DETR query embeddings, aligns detections across models, trains lightweight probes, and evaluates object-level depth and 3D center prediction.
+This paper studies how much object-level 3D information is already present in the query embeddings of pre-trained 2D DETR-family detectors. The repository extracts object query embeddings, aligns detections across detector families, trains lightweight depth/3D probes, and compares the probes against baseline models designed for 3D related tasks.
 
-## What Is Included
+## What This Repository Contains
 
-- HuggingFace DETR-family query embedding extraction from datasets (Virtual KITTI2, NYUv2, KITTI3D).
-- Object-level monocular depth probing on Virtual KITTI 2 and NYU Depth V2.
-- KITTI 3D object-center probing and MonoDETR comparison utilities.
-- Depth foundation model baselines, including Depth Anything, DPT, and ZoeDepth wrappers.
-- Organized auxiliary scripts for ablations, analysis, and MonoDETR comparisons.
+- HuggingFace-based DETR-family object query extraction.
+- Object-centered depth probing on Virtual KITTI 2 and NYU Depth V2.
+- Multi-detector alignment utilities for matched object-level evaluation.
+- Depth Anything / DPT / ZoeDepth baseline wrappers.
+- Probe checkpoint and notebook for qualitative examples.
 
 ## Repository Layout
 
 ```text
-core/                         Core package: extractors, probes, baselines, metrics, dataset utilities
-experiments/depth/            Depth extraction, alignment, baselines, and evaluation entrypoints
-experiments/three_d_probe/    KITTI 3D object-center probing entrypoints
-env.yml                       Conda environment
-pyproject.toml                Python package metadata and lint configuration
+core/                         Extractors, probes, baselines, metrics, dataset utilities
+experiments/depth/            Depth extraction, alignment, baseline, and comparison scripts
+experiments/three_d_probe/    KITTI 3D object-center probing scripts
+notebooks/                    notebooks for demo/qualitative examples
+pretrained/probes/            Released lightweight probe checkpoints
+scripts/                      Reproduction and figure-generation scripts
+env.yml                       Conda environment specification
+pyproject.toml                Package metadata
 ```
 
 ## Setup
+
+For manual use:
 
 ```bash
 conda env create -f env.yml
@@ -30,11 +35,11 @@ conda activate detrprobe3d
 pip install -e .
 ```
 
-## External Data
+For the main VKITTI2 reproduction, you can skip the manual setup and let the Bash script create the environment.
 
-Download data from their official sources and pass paths explicitly to the scripts.
+## Data
 
-Suggested local layout:
+Download datasets from their official sources. A convenient local layout is:
 
 ```text
 data/
@@ -43,81 +48,68 @@ data/
   kitti3d/
 ```
 
-## Main
 
-### 1. Virtual KITTI 2 Depth Probing
+## Monocular Depth Estimation
 
-Extract DETR query embeddings and ground-truth depth at detection centers:
-
-```bash
-python -m experiments.depth.extract \
-  --model facebook/detr-resnet-50 \
-  --data_root data/vkitti2 \
-  --target_label car \
-  --conf_threshold 0.5 \
-  --output outputs/depth/vkitti2_detr_stage1.npz
-```
-
-Run a dense-depth baseline on the same detection centers:
+The VKITTI2 reproduction script expects `data/vkitti2` by default. You can also pass an explicit path:
 
 ```bash
-python -m experiments.depth.baseline_da \
-  --stage1 outputs/depth/vkitti2_detr_stage1.npz \
-  --backend v2 \
-  --device cuda:0
+DATA_ROOT=/path/to/vkitti2 bash scripts/run_vkitti2_allmodels.sh
 ```
 
-Train and evaluate linear or MLP probes:
+The script runs the same sequence as the previous Slurm job:
+
+1. Extract Stage 1 object query embeddings for five detectors: `deformable-detr`, `rtdetr_v2_r50vd`, `detr-resnet-50`, `conditional-detr-resnet-50`, and `lwdetr_large_60e_coco`.
+2. Align detections across all five models with IoU threshold `0.5`.
+3. Run Depth Anything V2 Metric Outdoor on the aligned Deformable DETR anchor detections.
+4. Train MLP depth probes.
+5. Save metrics, plots, aligned `.npz` files and checkpoints
+
+Outputs are written to:
+
+```text
+outputs/vkitti2_allmodels/<RUN_NAME>/
+  stage1/
+  aligned_all/
+  comparison_mlp/
+  pretrained_probes/
+```
+
+Useful overrides:
 
 ```bash
-python -m experiments.depth.compare \
-  --stage1 outputs/depth/vkitti2_detr_stage1.npz \
-  --probe mlp \
-  --epochs 1000 \
-  --output_dir outputs/depth/vkitti2_detr_eval
+# Reuse a fixed output directory name.
+RUN_NAME=my_run DATA_ROOT=/path/to/vkitti2 bash scripts/run_vkitti2_allmodels.sh
+
+# Use a different CUDA device.
+DEVICE=cuda:1 DATA_ROOT=/path/to/vkitti2 bash scripts/run_vkitti2_allmodels.sh
+
+# Reuse an existing script-created conda environment.
+CREATE_CONDA_ENV=0 DATA_ROOT=/path/to/vkitti2 bash scripts/run_vkitti2_allmodels.sh
 ```
 
-### 2. Multi-Model Aligned Depth Comparison
-
-First extract one Stage 1 `.npz` file per model. Then align the detection sets:
+Run the full NYUv2 all-model experiment:
 
 ```bash
-python -m experiments.depth.align \
-  --stage1 \
-    outputs/depth/vkitti2_detr_stage1.npz \
-    outputs/depth/vkitti2_conditional_detr_stage1.npz \
-    outputs/depth/vkitti2_deformable_detr_stage1.npz \
-  --iou_threshold 0.5 \
-  --output_dir outputs/depth/aligned
+MAT_PATH=/path/to/nyu_depth_v2_labeled.mat \
+RUN_NAME=nyuv2_allmodels_release \
+bash scripts/run_nyuv2_allmodels.sh
 ```
 
-Evaluate probes on the aligned files:
+Useful overrides:
 
 ```bash
-python -m experiments.depth.compare \
-  --stage1 outputs/depth/aligned/*.npz \
-  --probe mlp \
-  --epochs 1000 \
-  --output_dir outputs/depth/aligned_eval
+# The script also accepts DATA_ROOT as either the NYUv2 directory or the .mat path.
+DATA_ROOT=/path/to/nyuv2 RUN_NAME=my_nyuv2 bash scripts/run_nyuv2_allmodels.sh
+
+# Use a different CUDA device.
+DEVICE=cuda:1 MAT_PATH=/path/to/nyu_depth_v2_labeled.mat bash scripts/run_nyuv2_allmodels.sh
+
+# Reuse an existing script-created conda environment.
+CREATE_CONDA_ENV=0 MAT_PATH=/path/to/nyu_depth_v2_labeled.mat bash scripts/run_nyuv2_allmodels.sh
 ```
 
-### 3. NYU Depth V2 Depth Probing
-
-```bash
-python -m experiments.depth.extract_nyuv2 \
-  --model facebook/detr-resnet-50 \
-  --mat_path data/nyuv2/nyu_depth_v2_labeled.mat \
-  --conf_threshold 0.5 \
-  --output outputs/depth/nyuv2_detr_stage1.npz
-
-python -m experiments.depth.compare \
-  --stage1 outputs/depth/nyuv2_detr_stage1.npz \
-  --probe mlp \
-  --epochs 1000 \
-  --output_dir outputs/depth/nyuv2_detr_eval
-```
-
-### 4. KITTI 3D Center Probing
+## KITTI 3D Center Probing
 
 Extract DETR embeddings matched to KITTI 3D ground-truth boxes:
 
@@ -130,29 +122,37 @@ python -m experiments.three_d_probe.extract_kitti3d \
   --output outputs/three_d_probe/kitti3d_detr.npz
 ```
 
-Evaluate 3D center prediction:
+Evaluate 3D object-center prediction:
 
 ```bash
 python -m experiments.three_d_probe.compare_kitti_center \
   --probe_input outputs/three_d_probe/kitti3d_detr.npz \
-  --probe mlp \
+  --probe_mode mlp \
   --epochs 2000 \
   --output_dir outputs/three_d_probe/kitti3d_center_eval
 ```
 
 ## Supported Detector Checkpoints
 
-The extractor supports common HuggingFace object detection checkpoints, including:
+The extractors support the following HuggingFace checkpoints used in the VKITTI2 reproduction:
 
-- `facebook/detr-resnet-50`
-- `microsoft/conditional-detr-resnet-50`
 - `SenseTime/deformable-detr`
 - `PekingU/rtdetr_v2_r50vd`
+- `facebook/detr-resnet-50`
+- `microsoft/conditional-detr-resnet-50`
+- `AnnaZhang/lwdetr_large_60e_coco`
 
-Other DETR-family checkpoints may work if their Transformers model outputs expose `last_hidden_state`, logits, and normalized predicted boxes.
+Other DETR-family checkpoints may work if their Transformers outputs expose query embeddings, class logits, and normalized predicted boxes.
 
-## Outputs
+## Pretrained Probes and Interactive Demo
 
-Scripts write intermediate `.npz` files, plots, CSV summaries, and JSON metrics under `outputs/` by default. These files are ignored by git. Keep large generated artifacts outside version control and publish only the small result tables or figures needed for documentation.
+Probe checkpoints are stored under `pretrained/probes/`. Training scripts can export compatible checkpoints with:
 
-## Citation
+```bash
+python -m experiments.depth.compare \
+  --stage1 outputs/vkitti2_allmodels/<RUN_NAME>/aligned_all/aligned_detr-resnet-50.npz \
+  --stage2 outputs/vkitti2_allmodels/<RUN_NAME>/aligned_all/stage2_da_aligned_deformable-detr.npz \
+  --probe mlp \
+  --save_probe_dir pretrained/probes \
+  --output_dir outputs/depth/release_probe_eval
+```

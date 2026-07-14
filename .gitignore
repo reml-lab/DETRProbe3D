@@ -63,6 +63,9 @@ Thumbs.db
 # Paper source is intentionally kept out of the code release.
 eccv_2026_source/
 paper/
-notebooks/
+# notebooks/
 third_party/
-scripts/
+scripts/*.py
+.cache/
+.conda/
+sbatch/
