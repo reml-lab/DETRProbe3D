@@ -24,6 +24,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 import numpy as np
 
+from core.probes.checkpoint import probe_checkpoint_name, save_probe_checkpoint
 from core.probes.linear_probe import train_probe
 from core.utils.iou import compute_iou_matrix
 from core.utils.kitti3d_gt import get_split, parse_label_file
@@ -116,6 +117,7 @@ def train_eval_probe_center(
     transformer_tokens: int,
     transformer_dropout: float,
     run_geometric: bool,
+    save_probe_dir: Optional[str] = None,
 ) -> Dict[str, Dict[str, float]]:
     data = np.load(npz_path, allow_pickle=True)
 
@@ -152,7 +154,52 @@ def train_eval_probe_center(
         linear_solver=linear_solver,
         ridge_lambda=ridge_lambda,
     )
-    results[f"Probe ({probe})"] = center_metrics(probe_out["y_true"], probe_out["y_pred"])
+    probe_metrics = center_metrics(probe_out["y_true"], probe_out["y_pred"])
+    results[f"Probe ({probe})"] = probe_metrics
+
+    if save_probe_dir:
+        dataset = str(data.get("dataset", "kitti3d"))
+        ckpt_name = probe_checkpoint_name(
+            dataset=dataset,
+            detector=model_name,
+            task="kitti3d_center",
+            probe=probe,
+        )
+        ckpt_path = os.path.join(save_probe_dir, ckpt_name)
+        save_probe_checkpoint(
+            ckpt_path,
+            probe_out["model"],
+            task="kitti3d_center",
+            dataset=dataset,
+            detector=model_name,
+            probe=probe,
+            input_dim=int(embeddings.shape[1]),
+            output_dim=3,
+            hidden_dim=int(hidden_dim),
+            train_config={
+                "epochs": int(epochs),
+                "batch_size": int(batch_size),
+                "lr": float(lr),
+                "seed": int(seed),
+                "split_mode": "kitti3d_train_val",
+                "linear_solver": str(linear_solver),
+                "ridge_lambda": float(ridge_lambda),
+                "transformer_layers": int(transformer_layers),
+                "transformer_heads": int(transformer_heads),
+                "transformer_tokens": int(transformer_tokens),
+                "transformer_dropout": float(transformer_dropout),
+            },
+            metrics=probe_metrics,
+            source={"probe_input": os.path.abspath(npz_path)},
+            extra={
+                "test_indices": probe_out["test_indices"],
+                "transformer_layers": int(transformer_layers),
+                "transformer_heads": int(transformer_heads),
+                "transformer_tokens": int(transformer_tokens),
+                "transformer_dropout": float(transformer_dropout),
+            },
+        )
+        print(f"  Saved probe checkpoint: {ckpt_path}")
 
     if run_geometric:
         if "boxes_xyxy" not in data or "img_hw" not in data:
@@ -358,6 +405,10 @@ def main() -> None:
     parser.add_argument("--probe_input", type=str, nargs="+", required=True)
     parser.add_argument("--kitti_root", type=str, default="data/kitti3d")
     parser.add_argument("--output_dir", type=str, default="./outputs/three_d_probe/results_kitti_center")
+    parser.add_argument(
+        "--save_probe_dir", type=str, default=None,
+        help="Optional directory where trained embedding probe checkpoints are saved.",
+    )
 
     parser.add_argument(
         "--probe_mode",
@@ -438,6 +489,7 @@ def main() -> None:
                 transformer_tokens=args.transformer_tokens,
                 transformer_dropout=args.transformer_dropout,
                 run_geometric=args.with_geometric,
+                save_probe_dir=args.save_probe_dir,
             )
             model_name = next(iter(model_res.keys()))
             for method, met in model_res[model_name].items():
@@ -490,6 +542,7 @@ def main() -> None:
             "transformer_tokens": args.transformer_tokens,
             "transformer_dropout": args.transformer_dropout,
             "with_geometric": bool(args.with_geometric),
+            "save_probe_dir": args.save_probe_dir,
             "linear_solver": args.linear_solver,
             "ridge_lambda": args.ridge_lambda,
             "monodetr_pred_dir": args.monodetr_pred_dir,

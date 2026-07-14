@@ -42,6 +42,7 @@ from typing import Dict, List, Tuple
 import numpy as np
 from scipy import stats
 
+from core.probes.checkpoint import probe_checkpoint_name, save_probe_checkpoint
 from core.probes.linear_probe import train_probe
 from core.utils.metrics import depth_metrics, print_metrics_table
 from core.utils.plotting import save_all_comparison_plots
@@ -363,6 +364,10 @@ def main():
         help="Optional VKITTI2 scene list for test split (e.g., Scene18 Scene20).",
     )
     parser.add_argument(
+        "--save_probe_dir", type=str, default=None,
+        help="Optional directory where trained embedding probe checkpoints are saved.",
+    )
+    parser.add_argument(
         "--run_patch_baseline",
         action="store_true",
         help="Train learned readouts from Stage2 bbox depth-patch features.",
@@ -479,6 +484,48 @@ def main():
         all_results[label] = (probe_result["y_pred"], met)
 
         print(f"    RMSE={met['rmse']:.4f}  MAE={met['mae']:.4f}  R2={met['r2']:.4f}")
+
+        if args.save_probe_dir:
+            dataset = str(s1.get("dataset", "vkitti2"))
+            ckpt_name = probe_checkpoint_name(
+                dataset=dataset,
+                detector=name,
+                task="depth_center",
+                probe=args.probe,
+            )
+            ckpt_path = os.path.join(args.save_probe_dir, ckpt_name)
+            save_probe_checkpoint(
+                ckpt_path,
+                probe_result["model"],
+                task="depth_center",
+                dataset=dataset,
+                detector=name,
+                probe=args.probe,
+                input_dim=int(embeddings.shape[1]),
+                output_dim=1,
+                hidden_dim=int(args.hidden_dim),
+                train_config={
+                    "epochs": int(args.epochs),
+                    "batch_size": int(args.batch_size),
+                    "lr": float(args.lr),
+                    "lr_warmup_epochs": int(args.lr_warmup_epochs),
+                    "lr_decay": str(args.lr_decay),
+                    "lr_min": float(args.lr_min),
+                    "seed": int(args.seed),
+                    "split_mode": "scene" if use_scene_split else "random",
+                    "train_scenes": args.train_scenes if use_scene_split else None,
+                    "test_scenes": args.test_scenes if use_scene_split else None,
+                    "linear_solver": str(args.linear_solver),
+                    "ridge_lambda": float(args.ridge_lambda),
+                },
+                metrics=met,
+                source={
+                    "stage1": os.path.abspath(s1_path),
+                    "stage2": os.path.abspath(args.stage2) if args.stage2 else None,
+                },
+                extra={"test_indices": probe_result["test_indices"]},
+            )
+            print(f"    Saved probe checkpoint: {ckpt_path}")
 
         if gt_test_ref is None:
             gt_test_ref = probe_result["y_true"]
