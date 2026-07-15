@@ -42,11 +42,11 @@ figures/generated/
 rebuttal_outputs/
 
 # Large ML artifacts
-*.npz
-*.npy
-*.pt
-*.pth
-*.ckpt
+# *.npz
+# *.npy
+# *.pt
+# *.pth
+# *.ckpt
 *.safetensors
 *.onnx
 *.pkl
