@@ -35,7 +35,7 @@ experiments/disentangle/
 data/
 outputs/
 checkpoints/
-pretrained/
+# pretrained/
 weights/
 results/
 figures/generated/
