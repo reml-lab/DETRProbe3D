@@ -1,6 +1,6 @@
 # DETRProbe3D
 
-Official codebase for **Probing the 3D Object-Level Understanding of Pre-Trained Detection Transformers (ECCV 2026)**.
+Official codebase for [**Probing the 3D Object-Level Understanding of Pre-Trained Detection Transformers (ECCV 2026)**](https://arxiv.org/pdf/2608.01495).
 
 This paper studies how much object-level 3D information is already present in the query embeddings of pre-trained 2D DETR-family detectors. The repository extracts object query embeddings, aligns detections across detector families, trains lightweight depth/3D probes, and compares the probes against baseline models designed for 3D related tasks.
 
